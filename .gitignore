@@ -1,0 +1,22 @@
+# Rust build output
+/target/
+
+# Local Rust toolchain and dependency caches
+/.rustup/
+/.tools/
+/.cargo/*
+!/.cargo/config.toml
+
+# Packaged binaries and generated release artifacts
+/dist/
+
+# Generated test/output folders
+/test_downloads/
+/auto_layout_test/
+/中文测试图片/
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp
