@@ -3,12 +3,12 @@ use anyhow::Result;
 mod app;
 mod cli;
 mod config;
-mod scanner;
 mod desktop;
 mod downloader;
 mod filter;
 mod image_processor;
 mod report;
+mod scanner;
 mod storage;
 
 #[tokio::main]

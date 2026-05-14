@@ -23,8 +23,12 @@ pub async fn fetch_text(client: &Client, url: &Url, config: &RequestConfig) -> R
     let mut last_error = None;
     for _ in 0..=config.retries {
         let mut req = client.get(url.clone());
-        if let Some(referer) = &config.referer { req = req.header("Referer", referer); }
-        if let Some(cookie) = &config.cookie { req = req.header("Cookie", cookie); }
+        if let Some(referer) = &config.referer {
+            req = req.header("Referer", referer);
+        }
+        if let Some(cookie) = &config.cookie {
+            req = req.header("Cookie", cookie);
+        }
         match req.send().await.and_then(|r| r.error_for_status()) {
             Ok(resp) => return resp.text().await.context("failed to read response text"),
             Err(err) => last_error = Some(err),
@@ -37,10 +41,20 @@ pub async fn fetch_bytes(client: &Client, url: &str, config: &RequestConfig) -> 
     let mut last_error = None;
     for _ in 0..=config.retries {
         let mut req = client.get(url);
-        if let Some(referer) = &config.referer { req = req.header("Referer", referer); }
-        if let Some(cookie) = &config.cookie { req = req.header("Cookie", cookie); }
+        if let Some(referer) = &config.referer {
+            req = req.header("Referer", referer);
+        }
+        if let Some(cookie) = &config.cookie {
+            req = req.header("Cookie", cookie);
+        }
         match req.send().await.and_then(|r| r.error_for_status()) {
-            Ok(resp) => return Ok(resp.bytes().await.context("failed to read image bytes")?.to_vec()),
+            Ok(resp) => {
+                return Ok(resp
+                    .bytes()
+                    .await
+                    .context("failed to read image bytes")?
+                    .to_vec())
+            }
             Err(err) => last_error = Some(err),
         }
     }

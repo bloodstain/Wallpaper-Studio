@@ -1,12 +1,16 @@
-﻿use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Context, Result};
 use std::path::Path;
 
 #[cfg(windows)]
 pub fn set_wallpaper(path: &Path) -> Result<()> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_SETDESKWALLPAPER};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_SETDESKWALLPAPER,
+    };
 
-    let absolute = path.canonicalize().with_context(|| format!("invalid wallpaper path: {}", path.display()))?;
+    let absolute = path
+        .canonicalize()
+        .with_context(|| format!("invalid wallpaper path: {}", path.display()))?;
     let mut wide: Vec<u16> = absolute.as_os_str().encode_wide().chain(Some(0)).collect();
     let ok = unsafe {
         SystemParametersInfoW(
@@ -25,5 +29,7 @@ pub fn set_wallpaper(path: &Path) -> Result<()> {
 
 #[cfg(not(windows))]
 pub fn set_wallpaper(_path: &Path) -> Result<()> {
-    Err(anyhow!("setting desktop wallpaper is currently implemented for Windows only"))
+    Err(anyhow!(
+        "setting desktop wallpaper is currently implemented for Windows only"
+    ))
 }

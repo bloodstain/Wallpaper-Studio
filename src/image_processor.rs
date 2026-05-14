@@ -1,40 +1,106 @@
-﻿use anyhow::{anyhow, Context, Result};
 use ab_glyph::{FontArc, PxScale};
+use anyhow::{anyhow, Context, Result};
+use image::{
+    codecs::jpeg::JpegEncoder, imageops, DynamicImage, GenericImageView, ImageFormat, Rgba,
+    RgbaImage,
+};
 use imageproc::drawing::draw_text_mut;
-use image::{codecs::jpeg::JpegEncoder, imageops, DynamicImage, GenericImageView, ImageFormat, Rgba, RgbaImage};
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::PathBuf;
 
 use crate::config::MergeMode;
 
-pub fn merge(images: Vec<PathBuf>, output: PathBuf, mode: MergeMode, width: Option<u32>, height: Option<u32>, background: String, blur_background: bool, watermark: Option<String>, logo: Option<PathBuf>) -> Result<()> {
-    if images.is_empty() { return Err(anyhow!("at least one image is required")); }
-    let loaded = images.iter().map(|p| image::open(p).with_context(|| format!("failed to open {}", p.display()))).collect::<Result<Vec<_>>>()?;
+pub fn merge(
+    images: Vec<PathBuf>,
+    output: PathBuf,
+    mode: MergeMode,
+    width: Option<u32>,
+    height: Option<u32>,
+    background: String,
+    blur_background: bool,
+    watermark: Option<String>,
+    logo: Option<PathBuf>,
+) -> Result<()> {
+    if images.is_empty() {
+        return Err(anyhow!("at least one image is required"));
+    }
+    let loaded = images
+        .iter()
+        .map(|p| image::open(p).with_context(|| format!("failed to open {}", p.display())))
+        .collect::<Result<Vec<_>>>()?;
     let mut canvas = match mode {
-        MergeMode::Auto => auto_layout(&loaded, width.unwrap_or(3840), height.unwrap_or(2160), parse_color(&background)),
+        MergeMode::Auto => auto_layout(
+            &loaded,
+            width.unwrap_or(3840),
+            height.unwrap_or(2160),
+            parse_color(&background),
+        ),
         MergeMode::Horizontal => horizontal(&loaded),
         MergeMode::Grid => grid(&loaded),
-        MergeMode::Canvas => canvas(&loaded, width.unwrap_or(3840), height.unwrap_or(2160), parse_color(&background), blur_background),
+        MergeMode::Canvas => canvas(
+            &loaded,
+            width.unwrap_or(3840),
+            height.unwrap_or(2160),
+            parse_color(&background),
+            blur_background,
+        ),
     };
-    if let Some(text) = watermark { add_text_watermark(&mut canvas, &text); }
-    if let Some(logo_path) = logo { add_logo(&mut canvas, &logo_path)?; }
-    if let Some(parent) = output.parent() { if !parent.as_os_str().is_empty() { std::fs::create_dir_all(parent)?; } }
+    if let Some(text) = watermark {
+        add_text_watermark(&mut canvas, &text);
+    }
+    if let Some(logo_path) = logo {
+        add_logo(&mut canvas, &logo_path)?;
+    }
+    if let Some(parent) = output.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
     canvas.save(&output)?;
     Ok(())
 }
 
-pub fn watermark_image(input: PathBuf, output: PathBuf, text: String, opacity: f32, spacing_x: u32, spacing_y: u32, angle: f32, font_size: u32, color: String) -> Result<()> {
+pub fn watermark_image(
+    input: PathBuf,
+    output: PathBuf,
+    text: String,
+    opacity: f32,
+    spacing_x: u32,
+    spacing_y: u32,
+    angle: f32,
+    font_size: u32,
+    color: String,
+) -> Result<()> {
     if text.trim().is_empty() {
         return Err(anyhow!("watermark text is required"));
     }
-    let mut image = image::open(&input).with_context(|| format!("failed to open {}", input.display()))?;
-    add_tiled_watermark(&mut image, &text, opacity.clamp(0.0, 1.0), spacing_x.max(40), spacing_y.max(40), angle, font_size.max(8), parse_rgb(&color));
-    if let Some(parent) = output.parent() { if !parent.as_os_str().is_empty() { std::fs::create_dir_all(parent)?; } }
+    let mut image =
+        image::open(&input).with_context(|| format!("failed to open {}", input.display()))?;
+    add_tiled_watermark(
+        &mut image,
+        &text,
+        opacity.clamp(0.0, 1.0),
+        spacing_x.max(40),
+        spacing_y.max(40),
+        angle,
+        font_size.max(8),
+        parse_rgb(&color),
+    );
+    if let Some(parent) = output.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
     save_high_quality(&image, &output)
 }
 
-fn auto_layout(images: &[DynamicImage], target_width: u32, target_height: u32, bg: Rgba<u8>) -> DynamicImage {
+fn auto_layout(
+    images: &[DynamicImage],
+    target_width: u32,
+    target_height: u32,
+    bg: Rgba<u8>,
+) -> DynamicImage {
     if images.len() == 1 {
         return canvas(images, target_width, target_height, bg, true);
     }
@@ -79,7 +145,14 @@ fn layout_score(images: &[DynamicImage], (cols, rows): (u32, u32), target_ratio:
     ratio_penalty + capacity_penalty + crop_penalty / images.len() as f32
 }
 
-fn layout_grid(images: &[DynamicImage], cols: u32, rows: u32, width: u32, height: u32, bg: Rgba<u8>) -> DynamicImage {
+fn layout_grid(
+    images: &[DynamicImage],
+    cols: u32,
+    rows: u32,
+    width: u32,
+    height: u32,
+    bg: Rgba<u8>,
+) -> DynamicImage {
     let gap = if images.len() <= 2 { 0 } else { 10 };
     let total_gap_x = gap * cols.saturating_sub(1);
     let total_gap_y = gap * rows.saturating_sub(1);
@@ -109,7 +182,10 @@ fn smart_fit(img: &DynamicImage, width: u32, height: u32) -> DynamicImage {
 }
 
 fn contain_on_blur(img: &DynamicImage, width: u32, height: u32) -> DynamicImage {
-    let mut out = img.resize_exact(width, height, imageops::FilterType::Gaussian).blur(14.0).to_rgba8();
+    let mut out = img
+        .resize_exact(width, height, imageops::FilterType::Gaussian)
+        .blur(14.0)
+        .to_rgba8();
     let fitted = contain(img, width, height);
     let x = (width.saturating_sub(fitted.width())) / 2;
     let y = (height.saturating_sub(fitted.height())) / 2;
@@ -124,7 +200,9 @@ fn horizontal(images: &[DynamicImage]) -> DynamicImage {
     let mut out = RgbaImage::from_pixel(width, height, Rgba([17, 17, 17, 255]));
     let mut x = 0;
     for (img, w) in images.iter().zip(widths) {
-        let resized = img.resize_exact(w, height, imageops::FilterType::Lanczos3).to_rgba8();
+        let resized = img
+            .resize_exact(w, height, imageops::FilterType::Lanczos3)
+            .to_rgba8();
         imageops::overlay(&mut out, &resized, x.into(), 0);
         x += w;
     }
@@ -136,7 +214,8 @@ fn grid(images: &[DynamicImage]) -> DynamicImage {
     let rows = ((images.len() as f32) / cols as f32).ceil() as u32;
     let cell_w = 640u32;
     let cell_h = 360u32;
-    let mut out = RgbaImage::from_pixel(cols * cell_w, rows.max(1) * cell_h, Rgba([17, 17, 17, 255]));
+    let mut out =
+        RgbaImage::from_pixel(cols * cell_w, rows.max(1) * cell_h, Rgba([17, 17, 17, 255]));
     for (idx, img) in images.iter().enumerate() {
         let x = (idx as u32 % cols) * cell_w;
         let y = (idx as u32 / cols) * cell_h;
@@ -146,10 +225,19 @@ fn grid(images: &[DynamicImage]) -> DynamicImage {
     DynamicImage::ImageRgba8(out)
 }
 
-fn canvas(images: &[DynamicImage], width: u32, height: u32, bg: Rgba<u8>, blur_background: bool) -> DynamicImage {
+fn canvas(
+    images: &[DynamicImage],
+    width: u32,
+    height: u32,
+    bg: Rgba<u8>,
+    blur_background: bool,
+) -> DynamicImage {
     let first = &images[0];
     let mut out = if blur_background {
-        first.resize_exact(width, height, imageops::FilterType::Gaussian).blur(18.0).to_rgba8()
+        first
+            .resize_exact(width, height, imageops::FilterType::Gaussian)
+            .blur(18.0)
+            .to_rgba8()
     } else {
         RgbaImage::from_pixel(width, height, bg)
     };
@@ -185,7 +273,12 @@ fn parse_color(value: &str) -> Rgba<u8> {
     let hex = value.trim_start_matches('#');
     if hex.len() == 6 {
         if let Ok(v) = u32::from_str_radix(hex, 16) {
-            return Rgba([((v >> 16) & 0xff) as u8, ((v >> 8) & 0xff) as u8, (v & 0xff) as u8, 255]);
+            return Rgba([
+                ((v >> 16) & 0xff) as u8,
+                ((v >> 8) & 0xff) as u8,
+                (v & 0xff) as u8,
+                255,
+            ]);
         }
     }
     Rgba([17, 17, 17, 255])
@@ -195,7 +288,11 @@ fn parse_rgb(value: &str) -> [u8; 3] {
     let hex = value.trim().trim_start_matches('#');
     if hex.len() == 6 {
         if let Ok(v) = u32::from_str_radix(hex, 16) {
-            return [((v >> 16) & 0xff) as u8, ((v >> 8) & 0xff) as u8, (v & 0xff) as u8];
+            return [
+                ((v >> 16) & 0xff) as u8,
+                ((v >> 8) & 0xff) as u8,
+                (v & 0xff) as u8,
+            ];
         }
     }
     [96, 96, 96]
@@ -205,7 +302,16 @@ fn add_text_watermark(img: &mut DynamicImage, text: &str) {
     add_text_watermark_with_opacity(img, text, 0.70);
 }
 
-fn add_tiled_watermark(img: &mut DynamicImage, text: &str, opacity: f32, spacing_x: u32, spacing_y: u32, angle: f32, font_size: u32, color: [u8; 3]) {
+fn add_tiled_watermark(
+    img: &mut DynamicImage,
+    text: &str,
+    opacity: f32,
+    spacing_x: u32,
+    spacing_y: u32,
+    angle: f32,
+    font_size: u32,
+    color: [u8; 3],
+) {
     let (w, h) = img.dimensions();
     let mut base = img.to_rgba8();
     let Some(font) = load_system_font() else {
@@ -262,7 +368,8 @@ fn add_text_watermark_with_opacity(img: &mut DynamicImage, text: &str, opacity: 
     let (w, h) = img.dimensions();
     let mut rgba = img.to_rgba8();
     let scale = ((w.max(h) as f32) / 95.0).clamp(18.0, 46.0);
-    let block_w = ((text.chars().count() as f32 * scale * 0.82) as u32 + 34).clamp(120, w.saturating_sub(20).max(120));
+    let block_w = ((text.chars().count() as f32 * scale * 0.82) as u32 + 34)
+        .clamp(120, w.saturating_sub(20).max(120));
     let block_h = (scale as u32 + 24).max(42);
     let x0 = w.saturating_sub(block_w + 20);
     let y0 = h.saturating_sub(block_h + 20);
@@ -282,13 +389,24 @@ fn add_text_watermark_with_opacity(img: &mut DynamicImage, text: &str, opacity: 
     }
     if let Some(font) = load_system_font() {
         let alpha = (opacity * 255.0).clamp(0.0, 255.0) as u8;
-        draw_text_mut(&mut rgba, Rgba([255, 255, 255, alpha]), x0 as i32 + 14, y0 as i32 + 10, PxScale::from(scale), &font, text);
+        draw_text_mut(
+            &mut rgba,
+            Rgba([255, 255, 255, alpha]),
+            x0 as i32 + 14,
+            y0 as i32 + 10,
+            PxScale::from(scale),
+            &font,
+            text,
+        );
     }
     *img = DynamicImage::ImageRgba8(rgba);
 }
 
 fn save_high_quality(img: &DynamicImage, output: &PathBuf) -> Result<()> {
-    let format = output.extension().and_then(|ext| ext.to_str()).map(|ext| ext.to_ascii_lowercase());
+    let format = output
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase());
     match format.as_deref() {
         Some("jpg") | Some("jpeg") => {
             let file = File::create(output)?;
@@ -356,13 +474,19 @@ fn rotate_layer(layer: &RgbaImage, angle_degrees: f32) -> RgbaImage {
 fn overlay_alpha(base: &mut RgbaImage, overlay: &RgbaImage, x0: i32, y0: i32) {
     for oy in 0..overlay.height() as i32 {
         let by = y0 + oy;
-        if by < 0 || by >= base.height() as i32 { continue; }
+        if by < 0 || by >= base.height() as i32 {
+            continue;
+        }
         for ox in 0..overlay.width() as i32 {
             let bx = x0 + ox;
-            if bx < 0 || bx >= base.width() as i32 { continue; }
+            if bx < 0 || bx >= base.width() as i32 {
+                continue;
+            }
             let top = overlay.get_pixel(ox as u32, oy as u32);
             let alpha = top[3] as f32 / 255.0;
-            if alpha <= 0.0 { continue; }
+            if alpha <= 0.0 {
+                continue;
+            }
             let bottom = base.get_pixel(bx as u32, by as u32);
             let inv = 1.0 - alpha;
             let blended = Rgba([
@@ -377,7 +501,9 @@ fn overlay_alpha(base: &mut RgbaImage, overlay: &RgbaImage, x0: i32, y0: i32) {
 }
 
 fn add_logo(img: &mut DynamicImage, logo_path: &PathBuf) -> Result<()> {
-    let logo = image::open(logo_path)?.resize(180, 180, imageops::FilterType::Lanczos3).to_rgba8();
+    let logo = image::open(logo_path)?
+        .resize(180, 180, imageops::FilterType::Lanczos3)
+        .to_rgba8();
     let mut rgba = img.to_rgba8();
     let x = rgba.width().saturating_sub(logo.width() + 24);
     let y = 24;
@@ -385,5 +511,3 @@ fn add_logo(img: &mut DynamicImage, logo_path: &PathBuf) -> Result<()> {
     *img = DynamicImage::ImageRgba8(rgba);
     Ok(())
 }
-
-

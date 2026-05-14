@@ -2,10 +2,19 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum DomainMode { SameSite, Any, AllowList }
+pub enum DomainMode {
+    SameSite,
+    Any,
+    AllowList,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum MergeMode { Auto, Horizontal, Grid, Canvas }
+pub enum MergeMode {
+    Auto,
+    Horizontal,
+    Grid,
+    Canvas,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RequestConfig {
@@ -47,6 +56,3 @@ pub struct ScanConfig {
     pub storage: StorageConfig,
     pub report: Option<PathBuf>,
 }
-
-
-

@@ -1,8 +1,8 @@
 use clap::{ArgAction, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
-use crate::config::{ScanConfig, DomainMode, MergeMode, RequestConfig, StorageConfig};
-use crate::{app, scanner, image_processor};
+use crate::config::{DomainMode, MergeMode, RequestConfig, ScanConfig, StorageConfig};
+use crate::{app, image_processor, scanner};
 
 #[derive(Parser, Debug)]
 #[command(name = "wallpaper_studio")]
@@ -111,37 +111,189 @@ enum Commands {
 }
 
 #[derive(Clone, Debug, ValueEnum)]
-enum DomainArg { SameSite, Any, AllowList }
+enum DomainArg {
+    SameSite,
+    Any,
+    AllowList,
+}
 
 #[derive(Clone, Debug, ValueEnum)]
-enum MergeArg { Auto, Horizontal, Grid, Canvas }
+enum MergeArg {
+    Auto,
+    Horizontal,
+    Grid,
+    Canvas,
+}
 
 pub async fn run() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.command {
         None | Some(Commands::Gui) => app::run_gui(),
-        Some(Commands::Scan { url, output, min_width, min_height, max_width, max_height, min_bytes, max_bytes, depth, concurrency, timeout_secs, retries, domain_mode, allow_domain, block_domain, include_keyword, exclude_keyword, format, landscape, classify, dedupe, naming, user_agent, referer, cookie, proxy, report }) => {
-            let config = build_scan_config(url, output, min_width, min_height, max_width, max_height, min_bytes, max_bytes, depth, concurrency, timeout_secs, retries, domain_mode, allow_domain, block_domain, include_keyword, exclude_keyword, format, landscape, classify, dedupe, naming, user_agent, referer, cookie, proxy, report);
+        Some(Commands::Scan {
+            url,
+            output,
+            min_width,
+            min_height,
+            max_width,
+            max_height,
+            min_bytes,
+            max_bytes,
+            depth,
+            concurrency,
+            timeout_secs,
+            retries,
+            domain_mode,
+            allow_domain,
+            block_domain,
+            include_keyword,
+            exclude_keyword,
+            format,
+            landscape,
+            classify,
+            dedupe,
+            naming,
+            user_agent,
+            referer,
+            cookie,
+            proxy,
+            report,
+        }) => {
+            let config = build_scan_config(
+                url,
+                output,
+                min_width,
+                min_height,
+                max_width,
+                max_height,
+                min_bytes,
+                max_bytes,
+                depth,
+                concurrency,
+                timeout_secs,
+                retries,
+                domain_mode,
+                allow_domain,
+                block_domain,
+                include_keyword,
+                exclude_keyword,
+                format,
+                landscape,
+                classify,
+                dedupe,
+                naming,
+                user_agent,
+                referer,
+                cookie,
+                proxy,
+                report,
+            );
             let summary = scanner::scan(config).await?;
-            println!("Scan complete: {} pages, {} candidates, {} saved, {} skipped", summary.pages_scanned, summary.candidates_found, summary.saved, summary.skipped);
+            println!(
+                "Scan complete: {} pages, {} candidates, {} saved, {} skipped",
+                summary.pages_scanned, summary.candidates_found, summary.saved, summary.skipped
+            );
             Ok(())
         }
-        Some(Commands::Merge { images, output, mode, width, height, background, blur_background, watermark, logo }) => {
-            let mode = match mode { MergeArg::Auto => MergeMode::Auto, MergeArg::Horizontal => MergeMode::Horizontal, MergeArg::Grid => MergeMode::Grid, MergeArg::Canvas => MergeMode::Canvas };
-            image_processor::merge(images, output.clone(), mode, width, height, background, blur_background, watermark, logo)?;
+        Some(Commands::Merge {
+            images,
+            output,
+            mode,
+            width,
+            height,
+            background,
+            blur_background,
+            watermark,
+            logo,
+        }) => {
+            let mode = match mode {
+                MergeArg::Auto => MergeMode::Auto,
+                MergeArg::Horizontal => MergeMode::Horizontal,
+                MergeArg::Grid => MergeMode::Grid,
+                MergeArg::Canvas => MergeMode::Canvas,
+            };
+            image_processor::merge(
+                images,
+                output.clone(),
+                mode,
+                width,
+                height,
+                background,
+                blur_background,
+                watermark,
+                logo,
+            )?;
             println!("Image written to {}", output.display());
             Ok(())
         }
-        Some(Commands::Watermark { image, output, text, opacity, font_size, color, spacing_x, spacing_y, angle }) => {
-            image_processor::watermark_image(image, output.clone(), text, opacity, spacing_x, spacing_y, angle, font_size, color)?;
+        Some(Commands::Watermark {
+            image,
+            output,
+            text,
+            opacity,
+            font_size,
+            color,
+            spacing_x,
+            spacing_y,
+            angle,
+        }) => {
+            image_processor::watermark_image(
+                image,
+                output.clone(),
+                text,
+                opacity,
+                spacing_x,
+                spacing_y,
+                angle,
+                font_size,
+                color,
+            )?;
             println!("Image written to {}", output.display());
             Ok(())
         }
     }
 }
 
-fn build_scan_config(url: String, output: PathBuf, min_width: u32, min_height: u32, max_width: Option<u32>, max_height: Option<u32>, min_bytes: u64, max_bytes: Option<u64>, depth: usize, concurrency: usize, timeout_secs: u64, retries: usize, domain_mode: DomainArg, allow_domain: Vec<String>, block_domain: Vec<String>, include_keyword: Vec<String>, exclude_keyword: Vec<String>, format: Vec<String>, landscape: bool, classify: bool, dedupe: bool, naming: String, user_agent: Option<String>, referer: Option<String>, cookie: Option<String>, proxy: Option<String>, report: Option<PathBuf>) -> ScanConfig {
-    let formats = if format.is_empty() { vec!["jpg".into(), "jpeg".into(), "png".into(), "webp".into(), "avif".into(), "gif".into()] } else { format };
+fn build_scan_config(
+    url: String,
+    output: PathBuf,
+    min_width: u32,
+    min_height: u32,
+    max_width: Option<u32>,
+    max_height: Option<u32>,
+    min_bytes: u64,
+    max_bytes: Option<u64>,
+    depth: usize,
+    concurrency: usize,
+    timeout_secs: u64,
+    retries: usize,
+    domain_mode: DomainArg,
+    allow_domain: Vec<String>,
+    block_domain: Vec<String>,
+    include_keyword: Vec<String>,
+    exclude_keyword: Vec<String>,
+    format: Vec<String>,
+    landscape: bool,
+    classify: bool,
+    dedupe: bool,
+    naming: String,
+    user_agent: Option<String>,
+    referer: Option<String>,
+    cookie: Option<String>,
+    proxy: Option<String>,
+    report: Option<PathBuf>,
+) -> ScanConfig {
+    let formats = if format.is_empty() {
+        vec![
+            "jpg".into(),
+            "jpeg".into(),
+            "png".into(),
+            "webp".into(),
+            "avif".into(),
+            "gif".into(),
+        ]
+    } else {
+        format
+    };
     ScanConfig {
         start_url: url,
         depth,
@@ -156,14 +308,27 @@ fn build_scan_config(url: String, output: PathBuf, min_width: u32, min_height: u
         landscape,
         include_keywords: include_keyword,
         exclude_keywords: exclude_keyword,
-        domain_mode: match domain_mode { DomainArg::SameSite => DomainMode::SameSite, DomainArg::Any => DomainMode::Any, DomainArg::AllowList => DomainMode::AllowList },
+        domain_mode: match domain_mode {
+            DomainArg::SameSite => DomainMode::SameSite,
+            DomainArg::Any => DomainMode::Any,
+            DomainArg::AllowList => DomainMode::AllowList,
+        },
         allow_domains: allow_domain,
         block_domains: block_domain,
-        request: RequestConfig { user_agent, referer, cookie, timeout_secs, retries, proxy },
-        storage: StorageConfig { output, classify, dedupe, naming },
+        request: RequestConfig {
+            user_agent,
+            referer,
+            cookie,
+            timeout_secs,
+            retries,
+            proxy,
+        },
+        storage: StorageConfig {
+            output,
+            classify,
+            dedupe,
+            naming,
+        },
         report,
     }
 }
-
-
-
